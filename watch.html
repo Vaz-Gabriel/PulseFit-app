@@ -1,0 +1,37 @@
+<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>PulseFit Relógio</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#07090d"><link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="icon-192.png">
+<style>*{box-sizing:border-box}html,body{margin:0;height:100%}body{background:#07090d;color:#f1f5f9;font:16px system-ui,sans-serif;padding:env(safe-area-inset-top,0) 8px env(safe-area-inset-bottom,0);display:grid;grid-template-rows:auto auto 1fr auto;gap:6px;text-align:center}
+select,button{font:inherit;color:#f1f5f9;background:#151c27;border:1px solid rgba(255,255,255,.12);border-radius:99px;min-height:48px;padding:0 14px}
+#t{font-size:max(14vw,44px);font-weight:800;font-variant-numeric:tabular-nums;color:#c6f432;line-height:1}
+.g{display:grid;grid-template-columns:1fr 1fr;gap:6px;align-content:center}.g div{background:#0e131a;border-radius:16px;padding:8px}.g b{display:block;font-size:max(6.5vw,22px)}.g span{font-size:11px;color:#8b9bb0}
+.b{display:grid;grid-template-columns:1fr 1fr;gap:6px}.p{background:#c6f432;color:#0a0f15;font-weight:800;border:0;min-height:56px}#m{font-size:12px;color:#8b9bb0;min-height:16px}a{color:#c6f432;font-size:12px}</style></head><body>
+<div><select id="sp"><option>Corrida</option><option>Caminhada</option><option>Bike</option></select></div><div id="t">0:00</div>
+<div class="g"><div><b id="d">0.00</b><span>km</span></div><div><b id="p">--:--</b><span>min/km</span></div><div><b id="v">0.0</b><span>km/h</span></div><div><b id="h">--</b><span>bpm</span></div></div>
+<div><div id="m">Toque em Iniciar</div><div class="b"><button class="p" id="go">Iniciar</button><button id="end" disabled>Finalizar</button><button id="hr">Conectar FC</button><button onclick="location='index.html'">App</button></div></div>
+<script>
+const $=i=>document.getElementById(i),MET={Corrida:9.8,Caminhada:3.8,Bike:7.5},VM={Corrida:9,Caminhada:4.5,Bike:22};
+let W={st:"idle",pts:[],d:0,acc:0,t0:0,wid:null,last:null,hr:0,hrs:[],wl:null,iv:0};
+const hav=(a,b)=>{const r=Math.PI/180,x=Math.sin((b.lat-a.lat)*r/2)**2+Math.cos(a.lat*r)*Math.cos(b.lat*r)*Math.sin((b.lon-a.lon)*r/2)**2;return 12742000*Math.asin(Math.sqrt(x))};
+const ms=()=>W.acc+(W.st==="run"?Date.now()-W.t0:0),msg=t=>$("m").textContent=t;
+function fmt(m){const s=Math.floor(m/1e3),h=Math.floor(s/3600);return(h?h+":":"")+String(Math.floor(s%3600/60)).padStart(h?2:1,"0")+":"+String(s%60).padStart(2,"0")}
+function upd(){const m=ms(),k=W.d/1e3,t=Math.round(m/6e4/k*60);$("t").textContent=fmt(m);$("d").textContent=k.toFixed(2);$("p").textContent=k>.01&&t<6000?Math.floor(t/60)+":"+String(t%60).padStart(2,"0"):"--:--";$("v").textContent=(k>0&&m>0?k/(m/36e5):0).toFixed(1);$("h").textContent=W.hr||"--"}
+function fix(p){const c=p.coords,q={lat:c.latitude,lon:c.longitude,t:p.timestamp,acc:c.accuracy||99};if(W.st!=="run")return;
+if(q.acc>25)return msg("Sinal fraco ("+Math.round(q.acc)+" m)");msg("GPS ativo");const l=W.last;if(!l){W.last=q;W.pts.push(q);return}
+const dt=(q.t-l.t)/1e3,dd=hav(l,q);if(dt<=0||dd<Math.max(3,q.acc*.4)||dd/dt>VM[$("sp").value])return;W.d+=dd;W.last=q;W.pts.push(q)}
+function err(e){msg(e.code===1?"Permissão de GPS negada":e.code===2?"Sem sinal de GPS":"GPS lento…")}
+function start(){if(!navigator.geolocation)return msg("Sem GPS neste navegador");if(W.st==="idle"){W.pts=[];W.d=0;W.acc=0;W.hrs=[]}
+W.st="run";W.t0=Date.now();W.last=null;$("sp").disabled=true;$("end").disabled=false;$("go").textContent="Pausar";
+if(W.wid==null)W.wid=navigator.geolocation.watchPosition(fix,err,{enableHighAccuracy:true,maximumAge:0,timeout:20000});
+try{navigator.wakeLock.request("screen").then(l=>W.wl=l)}catch(e){}clearInterval(W.iv);W.iv=setInterval(upd,1000)}
+function pause(){W.acc+=Date.now()-W.t0;W.st="pause";W.last=null;if(W.wid!=null)navigator.geolocation.clearWatch(W.wid);W.wid=null;$("go").textContent="Continuar";msg("Pausado");upd()}
+function finish(){if(W.st==="run")W.acc+=Date.now()-W.t0;if(W.wid!=null)navigator.geolocation.clearWatch(W.wid);clearInterval(W.iv);try{W.wl&&W.wl.release()}catch(e){}
+const k=W.d/1e3,min=Math.max(1,Math.round(W.acc/6e4)),sp=$("sp").value;let kg=70;try{const id=JSON.parse(localStorage.getItem("pf_sess")),f=JSON.parse(localStorage.getItem("pf_d_"+id)).ficha;kg=+f.peso||70}catch(e){}
+if(k>=.05){try{const q=JSON.parse(localStorage.getItem("pf_watch_q")||"[]"),a={id:Math.random().toString(36).slice(2,9),date:new Date(Date.now()-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,10),sport:sp,min,km:+k.toFixed(2),kcal:Math.round(MET[sp]*kg*min/60),src:"watch",route:W.pts.map(p=>[+p.lat.toFixed(5),+p.lon.toFixed(5),p.t])};if(W.hrs.length)a.hr=Math.round(W.hrs.reduce((x,y)=>x+y,0)/W.hrs.length);q.push(a);localStorage.setItem("pf_watch_q",JSON.stringify(q));msg("Salvo: "+k.toFixed(2)+" km. Abra o app para importar.")}catch(e){msg("Armazenamento indisponível: não foi possível salvar")}}else msg("Curto demais (<50 m): não salvo");
+W={st:"idle",pts:[],d:0,acc:0,t0:0,wid:null,last:null,hr:0,hrs:[],wl:null,iv:0};$("sp").disabled=false;$("end").disabled=true;$("go").textContent="Iniciar";upd()}
+$("go").onclick=()=>W.st==="run"?pause():start();$("end").onclick=finish;
+$("hr").onclick=async()=>{try{if(!navigator.bluetooth)return msg("Web Bluetooth indisponível neste navegador");
+const d=await navigator.bluetooth.requestDevice({filters:[{services:["heart_rate"]}]}),s=await d.gatt.connect(),c=await(await s.getPrimaryService("heart_rate")).getCharacteristic("heart_rate_measurement");await c.startNotifications();
+c.addEventListener("characteristicvaluechanged",e=>{const v=e.target.value;W.hr=v.getUint8(0)&1?v.getUint16(1,true):v.getUint8(1);if(W.st==="run")W.hrs.push(W.hr);upd()});
+d.addEventListener("gattserverdisconnected",()=>{W.hr=0;msg("FC desconectada");upd()});msg("FC conectada: "+(d.name||"sensor"))}catch(e){msg(e.name==="NotFoundError"?"Nenhum sensor escolhido":"Falha ao conectar FC")}};
+if("serviceWorker"in navigator&&location.protocol.indexOf("http")===0)navigator.serviceWorker.register("sw.js").catch(()=>{});
+</script></body></html>
